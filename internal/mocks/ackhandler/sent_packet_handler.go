@@ -307,6 +307,82 @@ func (c *MockSentPacketHandlerPopPacketNumberCall) DoAndReturn(f func(protocol.P
 	return c
 }
 
+// ProbeCredit mocks base method.
+func (m *MockSentPacketHandler) ProbeCredit(now monotime.Time) (protocol.ByteCount, protocol.ByteCount, bool) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ProbeCredit", now)
+	ret0, _ := ret[0].(protocol.ByteCount)
+	ret1, _ := ret[1].(protocol.ByteCount)
+	ret2, _ := ret[2].(bool)
+	return ret0, ret1, ret2
+}
+
+// ProbeCredit indicates an expected call of ProbeCredit.
+func (mr *MockSentPacketHandlerMockRecorder) ProbeCredit(now any) *MockSentPacketHandlerProbeCreditCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ProbeCredit", reflect.TypeOf((*MockSentPacketHandler)(nil).ProbeCredit), now)
+	return &MockSentPacketHandlerProbeCreditCall{Call: call}
+}
+
+// MockSentPacketHandlerProbeCreditCall wrap *gomock.Call
+type MockSentPacketHandlerProbeCreditCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockSentPacketHandlerProbeCreditCall) Return(pacing, free protocol.ByteCount, ok bool) *MockSentPacketHandlerProbeCreditCall {
+	c.Call = c.Call.Return(pacing, free, ok)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockSentPacketHandlerProbeCreditCall) Do(f func(monotime.Time) (protocol.ByteCount, protocol.ByteCount, bool)) *MockSentPacketHandlerProbeCreditCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockSentPacketHandlerProbeCreditCall) DoAndReturn(f func(monotime.Time) (protocol.ByteCount, protocol.ByteCount, bool)) *MockSentPacketHandlerProbeCreditCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
+// ProbePacketSent mocks base method.
+func (m *MockSentPacketHandler) ProbePacketSent(pn protocol.PacketNumber) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "ProbePacketSent", pn)
+}
+
+// ProbePacketSent indicates an expected call of ProbePacketSent.
+func (mr *MockSentPacketHandlerMockRecorder) ProbePacketSent(pn any) *MockSentPacketHandlerProbePacketSentCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ProbePacketSent", reflect.TypeOf((*MockSentPacketHandler)(nil).ProbePacketSent), pn)
+	return &MockSentPacketHandlerProbePacketSentCall{Call: call}
+}
+
+// MockSentPacketHandlerProbePacketSentCall wrap *gomock.Call
+type MockSentPacketHandlerProbePacketSentCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockSentPacketHandlerProbePacketSentCall) Return() *MockSentPacketHandlerProbePacketSentCall {
+	c.Call = c.Call.Return()
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockSentPacketHandlerProbePacketSentCall) Do(f func(protocol.PacketNumber)) *MockSentPacketHandlerProbePacketSentCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockSentPacketHandlerProbePacketSentCall) DoAndReturn(f func(protocol.PacketNumber)) *MockSentPacketHandlerProbePacketSentCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // QueueProbePacket mocks base method.
 func (m *MockSentPacketHandler) QueueProbePacket(arg0 protocol.PacketNumberSpace) bool {
 	m.ctrl.T.Helper()
@@ -634,6 +710,42 @@ func (c *MockSentPacketHandlerSetMaxDatagramSizeCall) Do(f func(protocol.ByteCou
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
 func (c *MockSentPacketHandlerSetMaxDatagramSizeCall) DoAndReturn(f func(protocol.ByteCount)) *MockSentPacketHandlerSetMaxDatagramSizeCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
+// SetProbeRecorder mocks base method.
+func (m *MockSentPacketHandler) SetProbeRecorder(r *ackhandler.ProbeRecorder) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "SetProbeRecorder", r)
+}
+
+// SetProbeRecorder indicates an expected call of SetProbeRecorder.
+func (mr *MockSentPacketHandlerMockRecorder) SetProbeRecorder(r any) *MockSentPacketHandlerSetProbeRecorderCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetProbeRecorder", reflect.TypeOf((*MockSentPacketHandler)(nil).SetProbeRecorder), r)
+	return &MockSentPacketHandlerSetProbeRecorderCall{Call: call}
+}
+
+// MockSentPacketHandlerSetProbeRecorderCall wrap *gomock.Call
+type MockSentPacketHandlerSetProbeRecorderCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockSentPacketHandlerSetProbeRecorderCall) Return() *MockSentPacketHandlerSetProbeRecorderCall {
+	c.Call = c.Call.Return()
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockSentPacketHandlerSetProbeRecorderCall) Do(f func(*ackhandler.ProbeRecorder)) *MockSentPacketHandlerSetProbeRecorderCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockSentPacketHandlerSetProbeRecorderCall) DoAndReturn(f func(*ackhandler.ProbeRecorder)) *MockSentPacketHandlerSetProbeRecorderCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }

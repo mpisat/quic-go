@@ -115,6 +115,83 @@ func (c *MockSenderCloseCall) DoAndReturn(f func()) *MockSenderCloseCall {
 	return c
 }
 
+// Idle mocks base method.
+func (m *MockSender) Idle() bool {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Idle")
+	ret0, _ := ret[0].(bool)
+	return ret0
+}
+
+// Idle indicates an expected call of Idle.
+func (mr *MockSenderMockRecorder) Idle() *MockSenderIdleCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Idle", reflect.TypeOf((*MockSender)(nil).Idle))
+	return &MockSenderIdleCall{Call: call}
+}
+
+// MockSenderIdleCall wrap *gomock.Call
+type MockSenderIdleCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockSenderIdleCall) Return(arg0 bool) *MockSenderIdleCall {
+	c.Call = c.Call.Return(arg0)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockSenderIdleCall) Do(f func() bool) *MockSenderIdleCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockSenderIdleCall) DoAndReturn(f func() bool) *MockSenderIdleCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
+// PaddingEvents mocks base method.
+func (m *MockSender) PaddingEvents() (bool, bool) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PaddingEvents")
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(bool)
+	return ret0, ret1
+}
+
+// PaddingEvents indicates an expected call of PaddingEvents.
+func (mr *MockSenderMockRecorder) PaddingEvents() *MockSenderPaddingEventsCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PaddingEvents", reflect.TypeOf((*MockSender)(nil).PaddingEvents))
+	return &MockSenderPaddingEventsCall{Call: call}
+}
+
+// MockSenderPaddingEventsCall wrap *gomock.Call
+type MockSenderPaddingEventsCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockSenderPaddingEventsCall) Return(queuedBehind, writeFailed bool) *MockSenderPaddingEventsCall {
+	c.Call = c.Call.Return(queuedBehind, writeFailed)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockSenderPaddingEventsCall) Do(f func() (bool, bool)) *MockSenderPaddingEventsCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockSenderPaddingEventsCall) DoAndReturn(f func() (bool, bool)) *MockSenderPaddingEventsCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // Run mocks base method.
 func (m *MockSender) Run() error {
 	m.ctrl.T.Helper()
@@ -185,6 +262,42 @@ func (c *MockSenderSendCall) Do(f func(*packetBuffer, uint16, protocol.ECN)) *Mo
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
 func (c *MockSenderSendCall) DoAndReturn(f func(*packetBuffer, uint16, protocol.ECN)) *MockSenderSendCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
+// SendPadding mocks base method.
+func (m *MockSender) SendPadding(p *packetBuffer, ecn protocol.ECN) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "SendPadding", p, ecn)
+}
+
+// SendPadding indicates an expected call of SendPadding.
+func (mr *MockSenderMockRecorder) SendPadding(p, ecn any) *MockSenderSendPaddingCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SendPadding", reflect.TypeOf((*MockSender)(nil).SendPadding), p, ecn)
+	return &MockSenderSendPaddingCall{Call: call}
+}
+
+// MockSenderSendPaddingCall wrap *gomock.Call
+type MockSenderSendPaddingCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockSenderSendPaddingCall) Return() *MockSenderSendPaddingCall {
+	c.Call = c.Call.Return()
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockSenderSendPaddingCall) Do(f func(*packetBuffer, protocol.ECN)) *MockSenderSendPaddingCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockSenderSendPaddingCall) DoAndReturn(f func(*packetBuffer, protocol.ECN)) *MockSenderSendPaddingCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }

@@ -42,4 +42,13 @@ type SentPacketHandler interface {
 	// made by newCC, now and again after every path migration.
 	// It must be called before the first packet is sent.
 	SetCongestionControl(newCC func(initialMaxPacketSize congestion.ByteCount) congestion.CongestionControl, initialMaxPacketSize protocol.ByteCount)
+
+	// SetProbeRecorder starts recording a padding probe's packets, ACKs and
+	// losses into r, or stops it (nil).
+	SetProbeRecorder(r *ProbeRecorder)
+	// ProbeCredit is the congestion controller's pacing budget and the part of
+	// its window not in flight; ok is false when it reports no pacing budget.
+	ProbeCredit(now monotime.Time) (pacing, free protocol.ByteCount, ok bool)
+	// ProbePacketSent marks the packet just sent as a padding packet.
+	ProbePacketSent(pn protocol.PacketNumber)
 }

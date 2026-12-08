@@ -231,6 +231,14 @@ type Conn struct {
 
 	datagramQueue *datagramQueue
 
+	// probe is the running padding probe (Probe), used on the run loop only.
+	probe *probeTrain
+	// probeMu guards probeNext, a requested probe not yet taken by the run
+	// loop, and probeBusy, a probe requested and not finished.
+	probeMu   sync.Mutex
+	probeNext *probeTrain
+	probeBusy bool
+
 	connStateMutex sync.Mutex
 	connState      ConnectionState
 
@@ -692,6 +700,8 @@ runLoop:
 			}
 		}
 
+		c.probeStep(now)
+
 		if keepAliveTime := c.nextKeepAliveTime(); !keepAliveTime.IsZero() && !now.Before(keepAliveTime) {
 			// send a PING frame since there is no activity in the connection
 			c.logger.Debugf("Sending a keep-alive PING to keep the connection alive.")
@@ -740,6 +750,11 @@ runLoop:
 			c.setCloseError(&closeError{err: err})
 			break runLoop
 		}
+		c.probeCheckWaiting(now)
+		if err := c.probeSendPadding(now); err != nil {
+			c.setCloseError(&closeError{err: err})
+			break runLoop
+		}
 		if c.sendQueue.WouldBlock() {
 			// The send queue is still busy sending out packets. Wait until there's space to enqueue new packets.
 			sendQueueAvailable = c.sendQueue.Available()
@@ -752,6 +767,7 @@ runLoop:
 	}
 
 	closeErr := c.closeErr.Load()
+	c.probeClosed(closeErr.err)
 	c.cryptoStreamHandler.Close()
 	c.sendQueue.Close() // close the send queue before sending the CONNECTION_CLOSE
 	c.handleCloseError(closeErr)
@@ -896,6 +912,12 @@ func (c *Conn) maybeResetTimer() {
 				deadline = c.nextIdleTimeoutTime()
 			}
 		}
+	}
+	// A padding probe's next slot, or the end of its sending or its wait for
+	// ACKs; a hard-blocked connection cannot send padding, so it waits for
+	// the send queue instead of the slots.
+	if t := c.probeDeadline(c.blocked != blockModeHardBlocked); !t.IsZero() && t.Before(deadline) {
+		deadline = t
 	}
 	// If the connection is hard-blocked, we can't even send acknowledgments,
 	// nor can we send PTO probe packets.

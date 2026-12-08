@@ -28,6 +28,7 @@ type packer interface {
 	PackApplicationClose(*qerr.ApplicationError, protocol.ByteCount, protocol.Version) (*coalescedPacket, error)
 	PackPathProbePacket(protocol.ConnectionID, []ackhandler.Frame, protocol.Version) (shortHeaderPacket, *packetBuffer, error)
 	PackMTUProbePacket(ping ackhandler.Frame, size protocol.ByteCount, v protocol.Version) (shortHeaderPacket, *packetBuffer, error)
+	PackPaddingPacket(size protocol.ByteCount, v protocol.Version) (shortHeaderPacket, *packetBuffer, error)
 
 	SetToken([]byte)
 }
@@ -878,6 +879,17 @@ func (p *packetPacker) packPTOProbePacket1RTT(maxPacketSize protocol.ByteCount, 
 }
 
 func (p *packetPacker) PackMTUProbePacket(ping ackhandler.Frame, size protocol.ByteCount, v protocol.Version) (shortHeaderPacket, *packetBuffer, error) {
+	return p.packPingPacket(ping, size, true, v)
+}
+
+// PackPaddingPacket packs a padding packet of a probe (Conn.Probe): a PING
+// without a retransmission handler, padded to size. Unlike an MTU probe, it is
+// an ordinary packet for loss detection and congestion control.
+func (p *packetPacker) PackPaddingPacket(size protocol.ByteCount, v protocol.Version) (shortHeaderPacket, *packetBuffer, error) {
+	return p.packPingPacket(ackhandler.Frame{Frame: &wire.PingFrame{}}, size, false, v)
+}
+
+func (p *packetPacker) packPingPacket(ping ackhandler.Frame, size protocol.ByteCount, isMTUProbePacket bool, v protocol.Version) (shortHeaderPacket, *packetBuffer, error) {
 	pl := payload{
 		frames: []ackhandler.Frame{ping},
 		length: ping.Frame.Length(v),
@@ -891,7 +903,7 @@ func (p *packetPacker) PackMTUProbePacket(ping ackhandler.Frame, size protocol.B
 	pn, pnLen := p.pnManager.PeekPacketNumber(protocol.PacketNumberSpaceAppData)
 	padding := size - p.shortHeaderPacketLength(connID, pnLen, pl) - protocol.ByteCount(s.Overhead())
 	kp := s.KeyPhase()
-	packet, err := p.appendShortHeaderPacket(buffer, connID, pn, pnLen, kp, pl, padding, size, s, true, v)
+	packet, err := p.appendShortHeaderPacket(buffer, connID, pn, pnLen, kp, pl, padding, size, s, isMTUProbePacket, v)
 	return packet, buffer, err
 }
 

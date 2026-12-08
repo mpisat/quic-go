@@ -122,6 +122,8 @@ type sentPacketHandler struct {
 	bytesInFlight protocol.ByteCount
 
 	congestion congestion.SendAlgorithmWithDebugInfos
+	// probe records a padding probe's packets and ACKs (SetProbeRecorder); nil without one.
+	probe *ProbeRecorder
 	// newCongestion is set if the application supplies the congestion controller
 	newCongestion func(congestionExt.ByteCount) congestionExt.CongestionControl
 	rttStats      *utils.RTTStats
@@ -354,6 +356,9 @@ func (h *sentPacketHandler) SentPacket(
 		if h.numProbesToSend > 0 {
 			h.numProbesToSend--
 		}
+		if r := h.probe; r != nil && r.Recording && encLevel == protocol.Encryption1RTT {
+			r.Packets = append(r.Packets, ProbePacket{Number: pn, Bytes: size, Sent: t, Ack: -1})
+		}
 	}
 	h.congestion.OnPacketSent(t, h.bytesInFlight, pn, size, isAckEliciting)
 
@@ -464,6 +469,8 @@ func (h *sentPacketHandler) ReceivedAck(ack *wire.AckFrame, encLevel protocol.En
 	// update the RTT, if:
 	// * the largest acked is newly acknowledged, AND
 	// * at least one new ack-eliciting packet was acknowledged
+	var rttSample time.Duration
+	var rttPacket protocol.PacketNumber
 	if len(ackedPackets) > 0 {
 		if p := ackedPackets[len(ackedPackets)-1]; p.PacketNumber == ack.LargestAcked() && !p.isPathProbePacket && hasAckEliciting {
 			// don't use the ack delay for Initial and Handshake packets
@@ -473,6 +480,7 @@ func (h *sentPacketHandler) ReceivedAck(ack *wire.AckFrame, encLevel protocol.En
 			}
 			if h.largestAckedTime.IsZero() || !p.SendTime.Before(h.largestAckedTime) {
 				h.rttStats.UpdateRTT(rcvTime.Sub(p.SendTime), ackDelay)
+				rttSample, rttPacket = rcvTime.Sub(p.SendTime), p.PacketNumber
 				if h.logger.Debug() {
 					h.logger.Debugf("\tupdated RTT: %s (σ: %s)", h.rttStats.SmoothedRTT(), h.rttStats.MeanDeviation())
 				}
@@ -480,6 +488,10 @@ func (h *sentPacketHandler) ReceivedAck(ack *wire.AckFrame, encLevel protocol.En
 			}
 			h.congestion.MaybeExitSlowStart()
 		}
+	}
+
+	if h.probe != nil && encLevel == protocol.Encryption1RTT {
+		h.probe.acked(ack, ackedPackets, rcvTime, rttSample, rttPacket)
 	}
 
 	// Detect spurious losses even if no outstanding packets were newly acknowledged.
@@ -1002,6 +1014,9 @@ func (h *sentPacketHandler) detectLostPackets(now monotime.Time, encLevel protoc
 				h.lostPackets.Add(pn, p.SendTime)
 			}
 			h.hist.DeclareLost(pn)
+			if h.probe != nil && encLevel == protocol.Encryption1RTT {
+				h.probe.lost(pn)
+			}
 			if !p.isPathProbePacket && p.IsAckEliciting() {
 				// A lost path MTU probe is not a sign of congestion: no congestion
 				// controller, built-in or supplied, is told about it.
@@ -1282,6 +1297,9 @@ func (h *sentPacketHandler) ResetForRetry(now monotime.Time) {
 }
 
 func (h *sentPacketHandler) MigratedPath(now monotime.Time, initialMaxDatagramSize protocol.ByteCount) {
+	if h.probe != nil {
+		h.probe.setAbort(ProbeAbortPathChanged)
+	}
 	h.rttStats.ResetForPathMigration()
 	h.lastMetrics = qlog.MetricsUpdated{}
 	h.packetThresholdDisabled = false

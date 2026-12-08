@@ -1,6 +1,7 @@
 package quic
 
 import (
+	"errors"
 	"net"
 	"net/netip"
 	"testing"
@@ -203,5 +204,59 @@ func TestSendQueueSendProbe(t *testing.T) {
 	})
 	q.SendProbe(getPacketWithContents([]byte("foobar")), addr, packetInfo{
 		addr: localAddr,
+	})
+}
+
+func TestSendQueuePadding(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		mockCtrl := gomock.NewController(t)
+		c := NewMockSendConn(mockCtrl)
+		q := newSendQueue(c)
+		require.True(t, q.Idle())
+
+		// The writer is held in the padding packet's write while a media
+		// packet is queued behind it.
+		release := make(chan struct{})
+		c.EXPECT().Write([]byte("padding"), uint16(0), protocol.ECT0).DoAndReturn(func([]byte, uint16, protocol.ECN) error {
+			<-release
+			return nil
+		})
+		c.EXPECT().Write([]byte("media"), uint16(0), protocol.ECT0)
+		done := make(chan struct{})
+		go func() {
+			q.Run()
+			close(done)
+		}()
+		q.SendPadding(getPacketWithContents([]byte("padding")), protocol.ECT0)
+		synctest.Wait()
+		require.False(t, q.Idle(), "a write in progress is not idle")
+		q.Send(getPacketWithContents([]byte("media")), 0, protocol.ECT0)
+		close(release)
+		synctest.Wait()
+		require.True(t, q.Idle())
+		behind, failed := q.PaddingEvents()
+		require.True(t, behind)
+		require.False(t, failed)
+		behind, failed = q.PaddingEvents()
+		require.False(t, behind, "the events are cleared once reported")
+		require.False(t, failed)
+
+		// A media packet queued after the padding was written is not behind it.
+		c.EXPECT().Write([]byte("padding"), uint16(0), protocol.ECT0)
+		q.SendPadding(getPacketWithContents([]byte("padding")), protocol.ECT0)
+		synctest.Wait()
+		c.EXPECT().Write([]byte("media"), uint16(0), protocol.ECT0)
+		q.Send(getPacketWithContents([]byte("media")), 0, protocol.ECT0)
+		synctest.Wait()
+		behind, _ = q.PaddingEvents()
+		require.False(t, behind)
+
+		// A failed padding write is reported.
+		c.EXPECT().Write([]byte("padding"), uint16(0), protocol.ECT0).Return(&net.OpError{Op: "sendmsg", Err: errors.New("no route")})
+		q.SendPadding(getPacketWithContents([]byte("padding")), protocol.ECT0)
+		synctest.Wait()
+		_, failed = q.PaddingEvents()
+		require.True(t, failed)
+		<-done
 	})
 }

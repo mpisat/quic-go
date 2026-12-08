@@ -81,3 +81,14 @@ type RTTStatsProvider interface {
 	SetMaxAckDelay(mad time.Duration)
 	SetInitialRTT(t time.Duration)
 }
+
+// A CongestionControlProbe also supports a padding probe (quic.Conn.Probe): it
+// reports its live pacing budget, and is told which sent packets are padding.
+// A connection whose controller does not implement it refuses a probe.
+type CongestionControlProbe interface {
+	// PacingBudget is the bytes the pacer lets the connection send at now.
+	PacingBudget(now monotime.Time) ByteCount
+	// OnProbePacketSent is called right after OnPacketSent for a packet that is
+	// padding of a probe.
+	OnProbePacketSent(packetNumber PacketNumber)
+}

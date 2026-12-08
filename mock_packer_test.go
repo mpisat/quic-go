@@ -318,6 +318,46 @@ func (c *MockPackerPackPTOProbePacketCall) DoAndReturn(f func(protocol.Encryptio
 	return c
 }
 
+// PackPaddingPacket mocks base method.
+func (m *MockPacker) PackPaddingPacket(size protocol.ByteCount, v protocol.Version) (shortHeaderPacket, *packetBuffer, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PackPaddingPacket", size, v)
+	ret0, _ := ret[0].(shortHeaderPacket)
+	ret1, _ := ret[1].(*packetBuffer)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// PackPaddingPacket indicates an expected call of PackPaddingPacket.
+func (mr *MockPackerMockRecorder) PackPaddingPacket(size, v any) *MockPackerPackPaddingPacketCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PackPaddingPacket", reflect.TypeOf((*MockPacker)(nil).PackPaddingPacket), size, v)
+	return &MockPackerPackPaddingPacketCall{Call: call}
+}
+
+// MockPackerPackPaddingPacketCall wrap *gomock.Call
+type MockPackerPackPaddingPacketCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockPackerPackPaddingPacketCall) Return(arg0 shortHeaderPacket, arg1 *packetBuffer, arg2 error) *MockPackerPackPaddingPacketCall {
+	c.Call = c.Call.Return(arg0, arg1, arg2)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockPackerPackPaddingPacketCall) Do(f func(protocol.ByteCount, protocol.Version) (shortHeaderPacket, *packetBuffer, error)) *MockPackerPackPaddingPacketCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockPackerPackPaddingPacketCall) DoAndReturn(f func(protocol.ByteCount, protocol.Version) (shortHeaderPacket, *packetBuffer, error)) *MockPackerPackPaddingPacketCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // PackPathProbePacket mocks base method.
 func (m *MockPacker) PackPathProbePacket(arg0 protocol.ConnectionID, arg1 []ackhandler.Frame, arg2 protocol.Version) (shortHeaderPacket, *packetBuffer, error) {
 	m.ctrl.T.Helper()

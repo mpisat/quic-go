@@ -2,12 +2,20 @@ package quic
 
 import (
 	"net"
+	"sync/atomic"
 
 	"github.com/quic-go/quic-go/internal/protocol"
 )
 
 type sender interface {
 	Send(p *packetBuffer, gsoSize uint16, ecn protocol.ECN)
+	// SendPadding queues one padding packet of a probe (Conn.Probe).
+	SendPadding(p *packetBuffer, ecn protocol.ECN)
+	// Idle reports that nothing is queued or being written.
+	Idle() bool
+	// PaddingEvents reports, and clears, whether a packet was queued behind a
+	// padding packet not yet written, and whether a padding write failed.
+	PaddingEvents() (queuedBehind, writeFailed bool)
 	SendProbe(*packetBuffer, net.Addr, packetInfo)
 	Run() error
 	WouldBlock() bool
@@ -19,6 +27,7 @@ type queueEntry struct {
 	buf     *packetBuffer
 	gsoSize uint16
 	ecn     protocol.ECN
+	padding bool
 }
 
 type sendQueue struct {
@@ -27,6 +36,15 @@ type sendQueue struct {
 	runStopped  chan struct{} // runStopped when the run loop returns
 	available   chan struct{}
 	conn        sendConn
+
+	// pending counts the entries queued and not yet written.
+	pending atomic.Int32
+	// paddingPending: a padding packet is queued and not yet written.
+	paddingPending atomic.Bool
+	// queuedBehind: a packet was queued while paddingPending.
+	queuedBehind atomic.Bool
+	// paddingFailed: the write of a padding packet failed.
+	paddingFailed atomic.Bool
 }
 
 var _ sender = &sendQueue{}
@@ -47,8 +65,27 @@ func newSendQueue(conn sendConn) sender {
 // Callers need to make sure that there's actually space in the send queue by calling WouldBlock.
 // Otherwise Send will panic.
 func (h *sendQueue) Send(p *packetBuffer, gsoSize uint16, ecn protocol.ECN) {
+	if h.paddingPending.Load() {
+		h.queuedBehind.Store(true)
+	}
+	h.enqueue(queueEntry{buf: p, gsoSize: gsoSize, ecn: ecn})
+}
+
+func (h *sendQueue) SendPadding(p *packetBuffer, ecn protocol.ECN) {
+	h.paddingPending.Store(true)
+	h.enqueue(queueEntry{buf: p, ecn: ecn, padding: true})
+}
+
+func (h *sendQueue) Idle() bool { return h.pending.Load() == 0 }
+
+func (h *sendQueue) PaddingEvents() (queuedBehind, writeFailed bool) {
+	return h.queuedBehind.Swap(false), h.paddingFailed.Swap(false)
+}
+
+func (h *sendQueue) enqueue(e queueEntry) {
+	h.pending.Add(1)
 	select {
-	case h.queue <- queueEntry{buf: p, gsoSize: gsoSize, ecn: ecn}:
+	case h.queue <- e:
 		// clear available channel if we've reached capacity
 		if len(h.queue) == sendQueueCapacity {
 			select {
@@ -57,6 +94,7 @@ func (h *sendQueue) Send(p *packetBuffer, gsoSize uint16, ecn protocol.ECN) {
 			}
 		}
 	case <-h.runStopped:
+		h.pending.Add(-1)
 	default:
 		panic("sendQueue.Send would have blocked")
 	}
@@ -87,7 +125,15 @@ func (h *sendQueue) Run() error {
 			// make sure that all queued packets are actually sent out
 			shouldClose = true
 		case e := <-h.queue:
-			if err := h.conn.Write(e.buf.Data, e.gsoSize, e.ecn); err != nil {
+			err := h.conn.Write(e.buf.Data, e.gsoSize, e.ecn)
+			if e.padding {
+				if err != nil {
+					h.paddingFailed.Store(true)
+				}
+				h.paddingPending.Store(false)
+			}
+			h.pending.Add(-1)
+			if err != nil {
 				// This additional check enables:
 				// 1. Checking for "datagram too large" message from the kernel, as such,
 				// 2. Path MTU discovery,and
