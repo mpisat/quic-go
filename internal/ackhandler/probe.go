@@ -34,6 +34,8 @@ type ProbeRecorder struct {
 	Acks []ProbeAck
 	// Abort is the first reason the train must stop sending at once
 	// (ProbeAbortLoss, ProbeAbortECN, ProbeAbortPathChanged); empty for none.
+	// A path change replaces a loss or an ECN mark: the train's evidence is
+	// no longer the path's.
 	Abort string
 	// Resolved counts the recorded packets acknowledged or declared lost.
 	Resolved int
@@ -75,15 +77,21 @@ func (r *ProbeRecorder) index(pn protocol.PacketNumber) int {
 }
 
 func (r *ProbeRecorder) setAbort(reason string) {
-	if r.Abort == "" {
+	if r.Abort == "" || reason == ProbeAbortPathChanged {
 		r.Abort = reason
 	}
 }
 
 // acked records an ACK arrival: the newly acknowledged packets and, when the
-// connection took an RTT sample from rttPacket at this ACK, that sample.
+// connection took an RTT sample from rttPacket at this ACK, that sample (net
+// of the peer's ACK delay). ACK frames processed at one receive time are one
+// arrival.
 func (r *ProbeRecorder) acked(ack *wire.AckFrame, packets []packetWithPacketNumber, rcvTime monotime.Time, rtt time.Duration, rttPacket protocol.PacketNumber) {
 	arrival := len(r.Acks)
+	same := arrival > 0 && r.Acks[arrival-1].At == rcvTime
+	if same {
+		arrival--
+	}
 	newly := false
 	for _, p := range packets {
 		i := r.index(p.PacketNumber)
@@ -101,7 +109,22 @@ func (r *ProbeRecorder) acked(ack *wire.AckFrame, packets []packetWithPacketNumb
 	if rtt > 0 && r.index(rttPacket) >= 0 {
 		a.RTT, a.RTTPacket = rtt, rttPacket
 	}
-	r.Acks = append(r.Acks, a)
+	if same {
+		last := &r.Acks[arrival]
+		if a.RTT > 0 {
+			last.RTT, last.RTTPacket = a.RTT, a.RTTPacket
+		}
+		if a.ECN {
+			last.CE, last.ECN = max(last.CE, a.CE), true
+		}
+		a = *last
+	} else {
+		r.Acks = append(r.Acks, a)
+	}
+	// The CE baseline is the train's first ACK that carries ECN counts.
+	if !a.ECN {
+		return
+	}
 	if !r.ackedCE {
 		r.firstCE, r.ackedCE = a.CE, true
 	} else if a.CE > r.firstCE {

@@ -184,3 +184,60 @@ func TestProbeOffAddsNoAllocations(t *testing.T) {
 	require.Zero(t, withoutProbe)
 	require.Zero(t, withIdleRecorder)
 }
+
+// Review 1 (Codex astra), finding 11: the RTT sample a probe is judged on
+// is corrected for the peer's reported ACK delay, as the connection's own
+// estimate is (RFC 9002 section 5.3), never below the minimum.
+func TestProbeRecorderRTTSampleExcludesAckDelay(t *testing.T) {
+	sph, _, rec := newProbeTestHandler(t)
+	sph.rttStats.SetMaxAckDelay(25 * time.Millisecond) // the peer's max_ack_delay
+	start := monotime.Now()
+	a := sendProbeTestPacket(sph, start, true)
+	b := sendProbeTestPacket(sph, start.Add(time.Millisecond), true)
+	_, err := sph.ReceivedAck(&wire.AckFrame{AckRanges: ackRanges(a)}, protocol.Encryption1RTT, start.Add(40*time.Millisecond))
+	require.NoError(t, err)
+	// 55 ms after b's send, 15 of them the peer's ACK delay.
+	_, err = sph.ReceivedAck(&wire.AckFrame{AckRanges: ackRanges(a, b), DelayTime: 15 * time.Millisecond}, protocol.Encryption1RTT, start.Add(56*time.Millisecond))
+	require.NoError(t, err)
+	require.Equal(t, 40*time.Millisecond, rec.Acks[0].RTT)
+	require.Equal(t, 40*time.Millisecond, rec.Acks[1].RTT, "the 15 ms ACK delay is not a rise in the round trip")
+}
+
+// Finding 10: ACK frames processed at one receive time are one arrival.
+func TestProbeRecorderOneArrivalPerReceiveTime(t *testing.T) {
+	sph, _, rec := newProbeTestHandler(t)
+	start := monotime.Now()
+	a := sendProbeTestPacket(sph, start, true)
+	b := sendProbeTestPacket(sph, start.Add(time.Millisecond), true)
+	at := start.Add(41 * time.Millisecond)
+	_, err := sph.ReceivedAck(&wire.AckFrame{AckRanges: ackRanges(a)}, protocol.Encryption1RTT, at)
+	require.NoError(t, err)
+	_, err = sph.ReceivedAck(&wire.AckFrame{AckRanges: ackRanges(a, b)}, protocol.Encryption1RTT, at)
+	require.NoError(t, err)
+	require.Len(t, rec.Acks, 1)
+	require.Equal(t, 0, rec.Packets[0].Ack)
+	require.Equal(t, 0, rec.Packets[1].Ack)
+}
+
+// Finding 11: an ACK without ECN counts sets no CE baseline, so the CE
+// marks of a later first ECN report are not the train's.
+func TestProbeRecorderECNBaselineNeedsECNCounts(t *testing.T) {
+	sph, _, rec := newProbeTestHandler(t)
+	start := monotime.Now()
+	a := sendProbeTestPacket(sph, start, true)
+	b := sendProbeTestPacket(sph, start, true)
+	_, err := sph.ReceivedAck(&wire.AckFrame{AckRanges: ackRanges(a)}, protocol.Encryption1RTT, start.Add(40*time.Millisecond))
+	require.NoError(t, err)
+	_, err = sph.ReceivedAck(&wire.AckFrame{AckRanges: ackRanges(a, b), ECT0: 10, ECNCE: 3}, protocol.Encryption1RTT, start.Add(41*time.Millisecond))
+	require.NoError(t, err)
+	require.Empty(t, rec.Abort)
+}
+
+// Finding 2: a migration after a loss ends the train's ownership of its
+// evidence; the path change is the reason, not the loss.
+func TestProbeRecorderMigrationAfterLoss(t *testing.T) {
+	sph, _, rec := newProbeTestHandler(t)
+	rec.Abort = ProbeAbortLoss
+	sph.MigratedPath(monotime.Now(), 1200)
+	require.Equal(t, ProbeAbortPathChanged, rec.Abort)
+}

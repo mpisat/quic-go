@@ -127,6 +127,7 @@ func (c *Conn) Probe(ctx context.Context, req ProbeRequest) (ProbeRecord, error)
 		return ProbeRecord{}, ErrProbeBusy
 	}
 	c.probeBusy, c.probeNext = true, t
+	c.probeWanted.Store(true)
 	c.probeMu.Unlock()
 	c.scheduleSending()
 	select {
@@ -137,12 +138,24 @@ func (c *Conn) Probe(ctx context.Context, req ProbeRequest) (ProbeRecord, error)
 		select {
 		case <-t.done:
 		case <-c.ctx.Done():
-			return ProbeRecord{}, context.Cause(c.ctx)
+			return c.probeAfterClose(t)
 		}
 	case <-c.ctx.Done():
-		return ProbeRecord{}, context.Cause(c.ctx)
+		return c.probeAfterClose(t)
 	}
 	return t.record, t.err
+}
+
+// probeAfterClose is a train's result once the connection's context ended.
+// The run loop ends a running or requested train (probeClosed) before it
+// cancels that context, so a train it has not ended was never taken.
+func (c *Conn) probeAfterClose(t *probeTrain) (ProbeRecord, error) {
+	select {
+	case <-t.done:
+		return t.record, t.err
+	default:
+		return ProbeRecord{}, context.Cause(c.ctx)
+	}
 }
 
 // probeTrain is a running probe. Its fields are used on the run loop, except
@@ -168,6 +181,10 @@ type probeTrain struct {
 
 // probeStart takes a requested train onto the run loop.
 func (c *Conn) probeStart(now monotime.Time) {
+	// Without a request the run loop takes no lock.
+	if !c.probeWanted.Swap(false) {
+		return
+	}
 	c.probeMu.Lock()
 	t := c.probeNext
 	c.probeNext = nil
@@ -190,6 +207,10 @@ func (c *Conn) probeStart(now monotime.Time) {
 	}
 	wire := uint64(protocol.ByteCount(t.req.Size) + t.header)
 	t.interval = time.Duration(wire * uint64(time.Second) / t.req.Rate)
+	if t.interval <= 0 {
+		c.probeFinish(ErrProbeInvalid)
+		return
+	}
 	t.start, t.tried, t.sending = now, -1, true
 	t.rec.Recording = true
 	// Events of an earlier train's last padding packet are not this train's.
@@ -211,17 +232,19 @@ func (c *Conn) probeStep(now monotime.Time) {
 		c.probeAbort(ProbeAbortCancelled)
 		return
 	}
+	// Other data queued behind a padding packet, the last one included,
+	// waited for the train.
 	if behind, failed := c.sendQueue.PaddingEvents(); failed {
 		c.probeAbort(ProbeAbortWriteFailed)
 		return
-	} else if behind && t.sending {
+	} else if behind {
 		c.probeAbort(ProbeAbortMediaWaiting)
 		return
 	}
 	// A loss or an ECN mark ends sending once; the train then waits for the
-	// ACKs of what it sent.
-	if t.rec.Abort != "" && t.abort == "" {
-		c.probeAbort(t.rec.Abort)
+	// ACKs of what it sent. A path change after them ends it.
+	if r := t.rec.Abort; r != "" && r != t.abort && (t.abort == "" || r == ProbeAbortPathChanged) {
+		c.probeAbort(r)
 		if c.probe != t {
 			return
 		}
@@ -235,10 +258,12 @@ func (c *Conn) probeStep(now monotime.Time) {
 }
 
 // probeAbort stops the train for reason. A loss or an ECN mark leaves the
-// train waiting for the ACKs of what it sent; any other reason ends it now.
+// train waiting for the ACKs of what it sent; any other reason ends it now,
+// and replaces a loss or an ECN mark found before: the train's evidence is
+// no longer its own.
 func (c *Conn) probeAbort(reason string) {
 	t := c.probe
-	if t.abort == "" {
+	if t.abort == "" || t.abort == ProbeAbortLoss || t.abort == ProbeAbortECN {
 		t.abort = reason
 	}
 	if t.sending {
@@ -265,19 +290,30 @@ func (c *Conn) probeEndSending() {
 	t.feedback = t.lastSent.Add(c.rttStats.SmoothedRTT() + maxAckDelay)
 }
 
-// probeFinish ends the running train with err, or with its record.
+// probeFinish ends the running train with its record and err. With err the
+// record still holds what the train sent, for the caller's charge. ACKs that
+// arrived after the wait for ACKs ended are not the train's, also when the
+// run loop handled them before it saw that end.
 func (c *Conn) probeFinish(err error) {
 	t := c.probe
 	c.probe = nil
 	c.sentPacketHandler.SetProbeRecorder(nil)
-	if err == nil {
-		t.record = ProbeRecord{Abort: t.abort, HeaderBytes: int(t.header), Packets: make([]ProbePacket, len(t.rec.Packets)), Acks: make([]ProbeAck, len(t.rec.Acks))}
-		for i, p := range t.rec.Packets {
-			t.record.Packets[i] = ProbePacket{Number: int64(p.Number), Bytes: int(p.Bytes), Sent: p.Sent.Sub(t.start), Padding: p.Padding, Ack: p.Ack, Lost: p.Lost}
+	acks := len(t.rec.Acks)
+	if !t.feedback.IsZero() {
+		for acks > 0 && t.rec.Acks[acks-1].At.After(t.feedback) {
+			acks--
 		}
-		for i, a := range t.rec.Acks {
-			t.record.Acks[i] = ProbeAck{At: a.At.Sub(t.start), RTT: a.RTT, RTTPacket: int64(a.RTTPacket), CE: a.CE, ECN: a.ECN}
+	}
+	t.record = ProbeRecord{Abort: t.abort, HeaderBytes: int(t.header), Packets: make([]ProbePacket, len(t.rec.Packets)), Acks: make([]ProbeAck, acks)}
+	for i, p := range t.rec.Packets {
+		ack := p.Ack
+		if ack >= acks {
+			ack = -1
 		}
+		t.record.Packets[i] = ProbePacket{Number: int64(p.Number), Bytes: int(p.Bytes), Sent: p.Sent.Sub(t.start), Padding: p.Padding, Ack: ack, Lost: p.Lost}
+	}
+	for i, a := range t.rec.Acks[:acks] {
+		t.record.Acks[i] = ProbeAck{At: a.At.Sub(t.start), RTT: a.RTT, RTTPacket: int64(a.RTTPacket), CE: a.CE, ECN: a.ECN}
 	}
 	t.err = err
 	c.probeMu.Lock()
@@ -345,7 +381,12 @@ func (c *Conn) probeCheckWaiting(now monotime.Time) {
 // slot that cannot send is skipped, not made up later.
 func (c *Conn) probeSendPadding(now monotime.Time) error {
 	t := c.probe
-	if t == nil || !t.sending || !now.Before(t.start.Add(t.req.Duration)) {
+	if t == nil || !t.sending {
+		return nil
+	}
+	// The run loop's turn may have sent for a while since it read the clock.
+	now = monotime.Now()
+	if !now.Before(t.start.Add(t.req.Duration)) {
 		return nil
 	}
 	slot := int64(now.Sub(t.start) / t.interval)

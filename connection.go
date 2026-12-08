@@ -238,6 +238,8 @@ type Conn struct {
 	probeMu   sync.Mutex
 	probeNext *probeTrain
 	probeBusy bool
+	// probeWanted is set with probeNext, so the run loop checks for a request without the lock.
+	probeWanted atomic.Bool
 
 	connStateMutex sync.Mutex
 	connState      ConnectionState

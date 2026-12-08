@@ -480,7 +480,8 @@ func (h *sentPacketHandler) ReceivedAck(ack *wire.AckFrame, encLevel protocol.En
 			}
 			if h.largestAckedTime.IsZero() || !p.SendTime.Before(h.largestAckedTime) {
 				h.rttStats.UpdateRTT(rcvTime.Sub(p.SendTime), ackDelay)
-				rttSample, rttPacket = rcvTime.Sub(p.SendTime), p.PacketNumber
+				// The sample corrected for the peer's ACK delay, as the estimate uses it.
+				rttSample, rttPacket = h.rttStats.LatestRTT(), p.PacketNumber
 				if h.logger.Debug() {
 					h.logger.Debugf("\tupdated RTT: %s (σ: %s)", h.rttStats.SmoothedRTT(), h.rttStats.MeanDeviation())
 				}
