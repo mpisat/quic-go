@@ -37,10 +37,14 @@ type ProbeRecorder struct {
 	// A path change replaces a loss or an ECN mark: the train's evidence is
 	// no longer the path's.
 	Abort string
+	// AbortAt is when Abort was set.
+	AbortAt monotime.Time
 	// Resolved counts the recorded packets acknowledged or declared lost.
 	Resolved int
 	firstCE  uint64
 	ackedCE  bool
+	// ceArrival is the arrival that set firstCE.
+	ceArrival int
 }
 
 // ProbePacket is one recorded packet.
@@ -53,6 +57,8 @@ type ProbePacket struct {
 	// the packet, -1 while it has none.
 	Ack  int
 	Lost bool
+	// LostAt is when the packet was declared lost.
+	LostAt monotime.Time
 }
 
 // ProbeAck is one ACK arrival that newly acknowledged recorded packets.
@@ -76,9 +82,9 @@ func (r *ProbeRecorder) index(pn protocol.PacketNumber) int {
 	return -1
 }
 
-func (r *ProbeRecorder) setAbort(reason string) {
+func (r *ProbeRecorder) setAbort(reason string, now monotime.Time) {
 	if r.Abort == "" || reason == ProbeAbortPathChanged {
-		r.Abort = reason
+		r.Abort, r.AbortAt = reason, now
 	}
 }
 
@@ -121,27 +127,28 @@ func (r *ProbeRecorder) acked(ack *wire.AckFrame, packets []packetWithPacketNumb
 	} else {
 		r.Acks = append(r.Acks, a)
 	}
-	// The CE baseline is the train's first ACK that carries ECN counts.
+	// The CE baseline is the train's first arrival that carries ECN counts;
+	// frames merged into that arrival set it.
 	if !a.ECN {
 		return
 	}
-	if !r.ackedCE {
-		r.firstCE, r.ackedCE = a.CE, true
+	if !r.ackedCE || r.ceArrival == arrival {
+		r.firstCE, r.ackedCE, r.ceArrival = a.CE, true, arrival
 	} else if a.CE > r.firstCE {
-		r.setAbort(ProbeAbortECN)
+		r.setAbort(ProbeAbortECN, rcvTime)
 	}
 }
 
-// lost records a packet declared lost.
-func (r *ProbeRecorder) lost(pn protocol.PacketNumber) {
+// lost records a packet declared lost at now.
+func (r *ProbeRecorder) lost(pn protocol.PacketNumber, now monotime.Time) {
 	i := r.index(pn)
 	if i < 0 || r.Packets[i].Lost || r.Packets[i].Ack >= 0 {
 		return
 	}
-	r.Packets[i].Lost = true
+	r.Packets[i].Lost, r.Packets[i].LostAt = true, now
 	r.Resolved++
 	if r.Packets[i].Padding {
-		r.setAbort(ProbeAbortLoss)
+		r.setAbort(ProbeAbortLoss, now)
 	}
 }
 

@@ -241,3 +241,22 @@ func TestProbeRecorderMigrationAfterLoss(t *testing.T) {
 	sph.MigratedPath(monotime.Now(), 1200)
 	require.Equal(t, ProbeAbortPathChanged, rec.Abort)
 }
+
+// Review round 2 (deepseek v4.1 flash, P3-2): the CE baseline is the first
+// arrival's; ACK frames merged into that arrival set it, they are no rise.
+func TestProbeRecorderECNBaselineIsTheFirstArrivals(t *testing.T) {
+	sph, _, rec := newProbeTestHandler(t)
+	start := monotime.Now()
+	a := sendProbeTestPacket(sph, start, true)
+	b := sendProbeTestPacket(sph, start, true)
+	c := sendProbeTestPacket(sph, start, true)
+	at := start.Add(40 * time.Millisecond)
+	_, err := sph.ReceivedAck(&wire.AckFrame{AckRanges: ackRanges(a), ECT0: 5, ECNCE: 2}, protocol.Encryption1RTT, at)
+	require.NoError(t, err)
+	_, err = sph.ReceivedAck(&wire.AckFrame{AckRanges: ackRanges(a, b), ECT0: 6, ECNCE: 3}, protocol.Encryption1RTT, at)
+	require.NoError(t, err)
+	require.Empty(t, rec.Abort, "one arrival is no rise")
+	_, err = sph.ReceivedAck(&wire.AckFrame{AckRanges: ackRanges(a, b, c), ECT0: 7, ECNCE: 4}, protocol.Encryption1RTT, start.Add(41*time.Millisecond))
+	require.NoError(t, err)
+	require.Equal(t, ProbeAbortECN, rec.Abort, "a later arrival's rise is")
+}

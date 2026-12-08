@@ -98,3 +98,23 @@ func requireProbeDone(t *testing.T, tr *probeTrain) {
 		t.Fatal("the train has not finished")
 	}
 }
+
+// Review round 2 (Codex astra, P1-1): a loss or an ECN mark found after the
+// feedback deadline is not the train's evidence either.
+func TestProbeLateLossOrECNIsNotTheTrains(t *testing.T) {
+	for _, reason := range []string{ProbeAbortLoss, ProbeAbortECN} {
+		t.Run(reason, func(t *testing.T) {
+			c, tr, start := probeTestConn(t, false, false)
+			late := start.Add(156 * time.Millisecond)
+			tr.rec.Abort, tr.rec.AbortAt = reason, late
+			if reason == ProbeAbortLoss {
+				tr.rec.Packets[1].Ack, tr.rec.Packets[1].Lost, tr.rec.Packets[1].LostAt = -1, true, late
+				tr.rec.Acks = tr.rec.Acks[:1]
+			}
+			c.probeStep(late)
+			requireProbeDone(t, tr)
+			require.Empty(t, tr.record.Abort)
+			require.False(t, tr.record.Packets[1].Lost)
+		})
+	}
+}

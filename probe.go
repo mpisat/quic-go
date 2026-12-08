@@ -291,18 +291,20 @@ func (c *Conn) probeEndSending() {
 }
 
 // probeFinish ends the running train with its record and err. With err the
-// record still holds what the train sent, for the caller's charge. ACKs that
-// arrived after the wait for ACKs ended are not the train's, also when the
-// run loop handled them before it saw that end.
+// record still holds what the train sent, for the caller's charge. ACKs,
+// losses and an ECN mark found after the wait for ACKs ended are not the
+// train's, also when the run loop handled them before it saw that end.
 func (c *Conn) probeFinish(err error) {
 	t := c.probe
 	c.probe = nil
 	c.sentPacketHandler.SetProbeRecorder(nil)
 	acks := len(t.rec.Acks)
-	if !t.feedback.IsZero() {
-		for acks > 0 && t.rec.Acks[acks-1].At.After(t.feedback) {
-			acks--
-		}
+	late := func(at monotime.Time) bool { return !t.feedback.IsZero() && at.After(t.feedback) }
+	for acks > 0 && late(t.rec.Acks[acks-1].At) {
+		acks--
+	}
+	if (t.abort == ProbeAbortLoss || t.abort == ProbeAbortECN) && late(t.rec.AbortAt) {
+		t.abort = ""
 	}
 	t.record = ProbeRecord{Abort: t.abort, HeaderBytes: int(t.header), Packets: make([]ProbePacket, len(t.rec.Packets)), Acks: make([]ProbeAck, acks)}
 	for i, p := range t.rec.Packets {
@@ -310,7 +312,7 @@ func (c *Conn) probeFinish(err error) {
 		if ack >= acks {
 			ack = -1
 		}
-		t.record.Packets[i] = ProbePacket{Number: int64(p.Number), Bytes: int(p.Bytes), Sent: p.Sent.Sub(t.start), Padding: p.Padding, Ack: ack, Lost: p.Lost}
+		t.record.Packets[i] = ProbePacket{Number: int64(p.Number), Bytes: int(p.Bytes), Sent: p.Sent.Sub(t.start), Padding: p.Padding, Ack: ack, Lost: p.Lost && !late(p.LostAt)}
 	}
 	for i, a := range t.rec.Acks[:acks] {
 		t.record.Acks[i] = ProbeAck{At: a.At.Sub(t.start), RTT: a.RTT, RTTPacket: int64(a.RTTPacket), CE: a.CE, ECN: a.ECN}

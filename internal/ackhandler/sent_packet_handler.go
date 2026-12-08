@@ -1016,7 +1016,7 @@ func (h *sentPacketHandler) detectLostPackets(now monotime.Time, encLevel protoc
 			}
 			h.hist.DeclareLost(pn)
 			if h.probe != nil && encLevel == protocol.Encryption1RTT {
-				h.probe.lost(pn)
+				h.probe.lost(pn, now)
 			}
 			if !p.isPathProbePacket && p.IsAckEliciting() {
 				// A lost path MTU probe is not a sign of congestion: no congestion
@@ -1299,7 +1299,7 @@ func (h *sentPacketHandler) ResetForRetry(now monotime.Time) {
 
 func (h *sentPacketHandler) MigratedPath(now monotime.Time, initialMaxDatagramSize protocol.ByteCount) {
 	if h.probe != nil {
-		h.probe.setAbort(ProbeAbortPathChanged)
+		h.probe.setAbort(ProbeAbortPathChanged, now)
 	}
 	h.rttStats.ResetForPathMigration()
 	h.lastMetrics = qlog.MetricsUpdated{}
